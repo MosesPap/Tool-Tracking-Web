@@ -1672,22 +1672,90 @@
             return parseAssignedPersonForGroupFromAssignment(raw, groupNum);
         }
 
-        function findPersonBInGroupForTypeOnDate(type, dateKey, groupNum) {
+        /** True if person is currently on the destination group's duty list for listType. */
+        function personBelongsToGroupDutyList(personName, groupNum, listType) {
+            if (!personName || !Number.isFinite(groupNum) || groupNum < 1 || !listType) return false;
+            const norm = (s) =>
+                typeof normalizePersonKey === 'function' ? normalizePersonKey(s) : String(s || '').trim();
+            const target = norm(personName);
+            if (!target) return false;
+            let list = [];
+            if (typeof getSortedGroupListForRotation === 'function') {
+                list = getSortedGroupListForRotation(groupNum, listType) || [];
+            } else {
+                list = (groups?.[groupNum]?.[listType] || []).slice();
+            }
+            return list.some((p) => norm(p) === target);
+        }
+
+        /**
+         * Nearest hierarchy peer already on the destination group's list (for placement above/below).
+         * Smaller rank number = higher seniority.
+         */
+        function findNearestHierarchyPeerInGroupList(groupNum, listType, rankA, excludePersonName = null) {
+            const rankNum = parseInt(rankA, 10);
+            if (!Number.isFinite(groupNum) || groupNum < 1 || !listType || !Number.isFinite(rankNum)) {
+                return { personB: null, sourceB: null };
+            }
+            const norm = (s) =>
+                typeof normalizePersonKey === 'function' ? normalizePersonKey(s) : String(s || '').trim();
+            const exclude = excludePersonName ? norm(excludePersonName) : '';
+            let list = [];
+            if (typeof getSortedGroupListForRotation === 'function') {
+                list = getSortedGroupListForRotation(groupNum, listType) || [];
+            } else {
+                list = (groups?.[groupNum]?.[listType] || []).slice();
+            }
+            let best = null;
+            let bestDist = Infinity;
+            for (const p of list) {
+                if (!p) continue;
+                if (exclude && norm(p) === exclude) continue;
+                const rb =
+                    typeof getRankValue === 'function'
+                        ? getRankValue(p)
+                        : parseInt(rankings?.[p], 10) || 9999;
+                if (!Number.isFinite(rb)) continue;
+                const dist = Math.abs(rb - rankNum);
+                // Prefer slightly higher seniority (smaller rank) on ties.
+                if (dist < bestDist || (dist === bestDist && rb < (best?.rankB ?? Infinity))) {
+                    bestDist = dist;
+                    best = { personB: p, sourceB: 'group-list-rank', rankB: rb };
+                }
+            }
+            return best ? { personB: best.personB, sourceB: best.sourceB } : { personB: null, sourceB: null };
+        }
+
+        function findPersonBInGroupForTypeOnDate(type, dateKey, groupNum, options = {}) {
             if (!dateKey) return { personB: null, sourceB: null };
+            const rankA = options.rankA != null ? parseInt(options.rankA, 10) : null;
+            const excludePersonName = options.excludePersonName || null;
+            const accept = (b) =>
+                b &&
+                (!excludePersonName ||
+                    (typeof normalizePersonKey === 'function'
+                        ? normalizePersonKey(b) !== normalizePersonKey(excludePersonName)
+                        : b !== excludePersonName)) &&
+                personBelongsToGroupDutyList(b, groupNum, type);
+
             const baseline = getRotationBaselineAssignmentForType(type, dateKey);
             if (baseline) {
                 const b = parseAssignedPersonForGroupFromAssignment(baseline, groupNum);
-                if (b) return { personB: b, sourceB: 'baseline' };
+                if (accept(b)) return { personB: b, sourceB: 'baseline' };
             }
             const finalAssignment = getFinalAssignmentForType(type, dateKey);
             if (finalAssignment) {
                 const b = parseAssignedPersonForGroupFromAssignment(finalAssignment, groupNum);
-                if (b) return { personB: b, sourceB: 'final' };
+                if (accept(b)) return { personB: b, sourceB: 'final' };
             }
             const critical = getCriticalAssignmentForDate(dateKey);
             if (critical) {
                 const b = parseAssignedPersonForGroupFromAssignment(critical, groupNum);
-                if (b) return { personB: b, sourceB: 'critical' };
+                if (accept(b)) return { personB: b, sourceB: 'critical' };
+            }
+            // Slot occupant missing/wrong roster (π.χ. άλλης ομάδας/σετ): compare against destination list.
+            if (Number.isFinite(rankA) && rankA > 0) {
+                return findNearestHierarchyPeerInGroupList(groupNum, type, rankA, excludePersonName);
             }
             return { personB: null, sourceB: null };
         }

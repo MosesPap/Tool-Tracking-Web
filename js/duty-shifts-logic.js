@@ -20,7 +20,10 @@
             const out = {};
             ['special', 'weekend', 'semi', 'normal'].forEach(type => {
                 const dateKey = datesByType?.[type] || null;
-                const { personB, sourceB } = findPersonBInGroupForTypeOnDate(type, dateKey, groupNum);
+                const { personB, sourceB } = findPersonBInGroupForTypeOnDate(type, dateKey, groupNum, {
+                    rankA,
+                    excludePersonName: personName || null
+                });
                 const rankB = personB ? getRankValue(personB) : null;
                 const position = personB ? (rankA < rankB ? 'below' : 'above') : 'end';
                 out[type] = { dateKey, personB, sourceB, rankA, rankB, position };
@@ -1775,12 +1778,24 @@
                 return typeof getAssignmentForDate === 'function' ? getAssignmentForDate(dayKey) : null;
             };
 
-            // Person B on a date: final assignment first, then baseline, then critical
+            const bBelongsToDestination = (b, type) => {
+                if (!b) return false;
+                if (typeof personBelongsToGroupDutyList === 'function') {
+                    return personBelongsToGroupDutyList(b, toGroup, type);
+                }
+                const list = (groups?.[toGroup]?.[type] || []).slice();
+                const norm = (s) =>
+                    typeof normalizePersonKey === 'function' ? normalizePersonKey(s) : String(s || '').trim();
+                const t = norm(b);
+                return list.some((p) => norm(p) === t);
+            };
+
+            // Person B on a date: must currently belong to destination group's list for that type.
             const findPersonBOnDate = (dayKey, type) => {
                 const finalAssignment = getFinalRawForType(type, dayKey);
                 if (finalAssignment) {
                     const b = parseAssignedPersonForGroupFromAssignment(finalAssignment, toGroup);
-                    if (b) return { personB: b, sourceB: 'final' };
+                    if (b && bBelongsToDestination(b, type)) return { personB: b, sourceB: 'final' };
                 }
                 const baseline =
                     typeof getRotationBaselineAssignmentForType === 'function'
@@ -1788,12 +1803,12 @@
                         : getRotationBaselineAssignmentForDate(dayKey);
                 if (baseline) {
                     const b = parseAssignedPersonForGroupFromAssignment(baseline, toGroup);
-                    if (b) return { personB: b, sourceB: 'baseline' };
+                    if (b && bBelongsToDestination(b, type)) return { personB: b, sourceB: 'baseline' };
                 }
                 const criticalAssignment = getCriticalAssignmentForDate(dayKey);
                 if (criticalAssignment) {
                     const b = parseAssignedPersonForGroupFromAssignment(criticalAssignment, toGroup);
-                    if (b) return { personB: b, sourceB: 'critical' };
+                    if (b && bBelongsToDestination(b, type)) return { personB: b, sourceB: 'critical' };
                 }
                 return { personB: null, sourceB: null };
             };
@@ -1813,11 +1828,24 @@
                 return null;
             };
 
-            const scanMonthsForA = (type, getRaw, sourceA) => {
+            const mode3 = typeof getActiveGroupMode === 'function' && getActiveGroupMode() === '3';
+            const monthKeyCompatible = (y, m) => {
+                const mk = `${y}-${String(m + 1).padStart(2, '0')}`;
+                if (typeof isThreeGroupMonthCalculated !== 'function') return true;
+                const is3 = isThreeGroupMonthCalculated(mk);
+                // Prefer history from the same group-set mode; allow unmarked months as fallback later.
+                if (mode3) return is3;
+                return !is3;
+            };
+
+            /** Collect all A hits (newest first), optionally requiring mode-compatible months. */
+            const collectHitsForA = (type, getRaw, sourceA, requireModeMatch) => {
+                const hits = [];
                 for (let back = 0; back < maxMonthsBack; back++) {
                     const monthStart = new Date(startYear, startMonth - back, 1);
                     const y = monthStart.getFullYear();
                     const m = monthStart.getMonth();
+                    if (requireModeMatch && !monthKeyCompatible(y, m)) continue;
                     const firstDay = new Date(y, m, 1);
                     const lastDay = new Date(y, m + 1, 0);
 
@@ -1829,45 +1857,50 @@
                         if (!raw) continue;
                         const hit = findPersonAOnRaw(raw);
                         if (hit) {
-                            return {
+                            hits.push({
                                 dateKey: dayKey,
                                 dateObj: new Date(d.getTime()),
                                 monthKey: `${y}-${m}`,
                                 monthLabel: monthLabelFor(y, m),
                                 sourceA,
                                 assignedGroup: hit.groupNum
-                            };
+                            });
+                        }
+                    }
+                }
+                return hits;
+            };
+
+            const findMatchForType = (type) => {
+                const sources = [
+                    { getRaw: (dk) => getFinalRawForType(type, dk), sourceA: 'final' },
+                    {
+                        getRaw: (dk) =>
+                            typeof getRotationBaselineAssignmentForType === 'function'
+                                ? getRotationBaselineAssignmentForType(type, dk)
+                                : getRotationBaselineAssignmentForDate(dk),
+                        sourceA: 'baseline'
+                    },
+                    { getRaw: (dk) => getCriticalAssignmentForDate(dk), sourceA: 'critical' }
+                ];
+                // Pass 1: mode-compatible months; Pass 2: any month.
+                for (const requireMode of [true, false]) {
+                    for (const src of sources) {
+                        const hits = collectHitsForA(type, src.getRaw, src.sourceA, requireMode);
+                        for (const ref of hits) {
+                            const { personB, sourceB } = findPersonBOnDate(ref.dateKey, type);
+                            if (!personB) continue;
+                            return { ref, personB, sourceB };
                         }
                     }
                 }
                 return null;
             };
 
-            // Person A: last day of this type — final first, then baseline, then critical
-            const findLastDateForA = (type) => {
-                let ref = scanMonthsForA(type, (dk) => getFinalRawForType(type, dk), 'final');
-                if (!ref) {
-                    ref = scanMonthsForA(
-                        type,
-                        (dk) =>
-                            typeof getRotationBaselineAssignmentForType === 'function'
-                                ? getRotationBaselineAssignmentForType(type, dk)
-                                : getRotationBaselineAssignmentForDate(dk),
-                        'baseline'
-                    );
-                }
-                if (!ref) {
-                    ref = scanMonthsForA(type, (dk) => getCriticalAssignmentForDate(dk), 'critical');
-                }
-                return ref;
-            };
-
             for (const type of types) {
-                const ref = findLastDateForA(type);
-                if (!ref) continue;
-
-                const { personB, sourceB } = findPersonBOnDate(ref.dateKey, type);
-                if (!personB) continue;
+                const found = findMatchForType(type);
+                if (!found) continue;
+                const { ref, personB, sourceB } = found;
 
                 const isSelf = samePerson(personB, personA);
                 let listPosition = null;
@@ -1877,7 +1910,8 @@
                         toGroup,
                         personA,
                         type,
-                        ref.dateKey
+                        ref.dateKey,
+                        fromGroup
                     );
                 }
 
@@ -1907,12 +1941,17 @@
          * List order number (calendar parenthesis) for person in group/type.
          * Same as calendar: prefer stored priorities[person][listType], then list index.
          */
-        function resolveTransferSelfListPosition(groupNum, personName, listType, dateKey) {
+        function resolveTransferSelfListPosition(groupNum, personName, listType, dateKey, fromGroupFallback = null) {
             const norm =
                 typeof normalizePersonKey === 'function'
                     ? normalizePersonKey
                     : (s) => String(s || '').trim();
             const target = norm(personName);
+
+            const personInGroupList = (gNum) => {
+                const list = (groups?.[gNum]?.[listType] || []).slice();
+                return list.some((p) => norm(p) === target);
+            };
 
             const readPriorityFromGroup = (gNum) => {
                 const g = groups?.[gNum];
@@ -1930,12 +1969,17 @@
                 return null;
             };
 
-            // 1) Same source as calendar parenthesis: priorities value (e.g. 7)
-            //    Destination group first, then any group (priority often moves with the person).
+            // 1) Destination group first, then only the source group (person still lives there during transfer).
+            //    Do NOT fall back to unrelated groups — that compared against the wrong roster.
             let priority = readPriorityFromGroup(groupNum);
+            if (priority == null && Number.isFinite(fromGroupFallback) && fromGroupFallback !== groupNum) {
+                priority = readPriorityFromGroup(fromGroupFallback);
+            }
             if (priority == null) {
                 for (let g = 1; g <= getDutyGroupCount(); g++) {
                     if (g === groupNum) continue;
+                    if (Number.isFinite(fromGroupFallback) && g === fromGroupFallback) continue;
+                    if (!personInGroupList(g)) continue;
                     priority = readPriorityFromGroup(g);
                     if (priority != null) break;
                 }
@@ -2047,7 +2091,8 @@
                             toGroup,
                             personA,
                             type,
-                            chosen.dateKey
+                            chosen.dateKey,
+                            transferData?.fromGroup
                         );
                     }
                     ranksByType[type] = { rankA, rankB: rankA, listPosition: listPos, selfMatch: true };
@@ -2068,7 +2113,29 @@
                     return;
                 }
 
-                const rankB = getRankValue(personB);
+                let peer = personB;
+                if (
+                    peer &&
+                    typeof personBelongsToGroupDutyList === 'function' &&
+                    !personBelongsToGroupDutyList(peer, toGroup, type)
+                ) {
+                    // Never place relative to someone outside the selected destination roster.
+                    const fallback =
+                        typeof findNearestHierarchyPeerInGroupList === 'function'
+                            ? findNearestHierarchyPeerInGroupList(toGroup, type, rankA, personA)
+                            : { personB: null };
+                    peer = fallback?.personB || null;
+                }
+
+                if (!peer) {
+                    ranksByType[type] = { rankA, rankB: null };
+                    if (!transferData.positions[type]) {
+                        transferData.positions[type] = { referencePerson: null, position: 'end' };
+                    }
+                    return;
+                }
+
+                const rankB = getRankValue(peer);
                 ranksByType[type] = { rankA, rankB };
 
                 // User rule:
@@ -2079,7 +2146,7 @@
 
                 // Only auto-set if not already set
                 if (!transferData.positions[type]) {
-                    transferData.positions[type] = { referencePerson: personB, position };
+                    transferData.positions[type] = { referencePerson: peer, position };
                 }
             });
 

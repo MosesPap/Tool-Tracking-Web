@@ -729,6 +729,25 @@
                 });
             });
         }
+        function rebuildAutoAddTargetGroupOptions(selectedGroupNum) {
+            const groupEl = document.getElementById('autoAddTargetGroup');
+            if (!groupEl) return;
+            const maxG = typeof getDutyGroupCount === 'function' ? getDutyGroupCount() : 4;
+            const opts = [];
+            for (let g = 1; g <= maxG; g++) {
+                const label =
+                    typeof getGroupName === 'function' ? getGroupName(g) : `Ομάδα ${g}`;
+                opts.push(`<option value="${g}">${label}</option>`);
+            }
+            groupEl.innerHTML = opts.join('');
+            const sel = parseInt(selectedGroupNum, 10);
+            if (Number.isFinite(sel) && sel >= 1 && sel <= maxG) {
+                groupEl.value = String(sel);
+            } else {
+                groupEl.value = '1';
+            }
+        }
+
         function openAutoAddPersonModal(groupNum) {
             const modalEl = document.getElementById('autoAddPersonModal');
             if (!modalEl) {
@@ -743,6 +762,7 @@
             const recomputeBtn = document.getElementById('autoAddRecomputeBtn');
             const applyBtn = document.getElementById('autoAddApplyBtn');
 
+            rebuildAutoAddTargetGroupOptions(groupNum);
             if (groupEl) groupEl.value = String(groupNum);
             if (nameEl) nameEl.value = '';
 
