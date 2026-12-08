@@ -6007,9 +6007,9 @@
         function getGroupName(groupNum) {
             if (getActiveGroupMode() === '3') {
                 const names3 = {
-                    1: 'Ομάδα Α',
-                    2: 'Ομάδα Β',
-                    3: 'Ομάδα Γ'
+                    1: 'ΑΥΜ',
+                    2: 'ΜΗΧΑΝΙΚΟΣ AW139',
+                    3: 'ΟΔΗΓΟΣ ΕΠΙΓΕΙΩΝ ΜΕΣΩΝ'
                 };
                 return names3[groupNum] || `Ομάδα ${groupNum}`;
             }
@@ -8351,32 +8351,8 @@
                     }
                 }
 
-                const outNotes = [];
-                for (let i = 0; i < 3; i++) {
-                    const name = outNames[i] || '';
-                    let note = '';
-                    if (name) {
-                        const specialDateKey = slotKeyAt(i) || '';
-                        if (!specialDateKey) {
-                            outNotes.push('');
-                            continue;
-                        }
-                        const skippedSet = new Set(skipped);
-                        const orderNo = findIdxInList(rawList, name) + 1;
-                        if (orderNo > 0 && skippedSet.has(orderNo)) {
-                            note = 'ΠΑΡΑΛΕΙΨΗ → επόμενη ειδική';
-                        } else if (isSpecialTooSoonAfterAbsenceReturn(name, specialDateKey)) {
-                            note = 'ΕΠΙΣΤΡΟΦΗ δίπλα σε ειδική';
-                        } else if (isDisabledForTypeAtDate(name, 'special', specialDateKey)) {
-                            note = 'ΕΚΤΟΣ ΥΠΗΡΕΣΙΑΣ';
-                        } else {
-                            const r = getMissingReasonOverRange(name, specialDateKey, specialDateKey);
-                            if (r) note = r;
-                        }
-                    }
-                    outNotes.push(note);
-                }
-                return { names: outNames, notes: outNotes };
+                // Notes next to επιλαχόντες ειδικών removed (preview + Excel export).
+                return { names: outNames, notes: ['', '', ''] };
             };
             const specialNext = nextThreeForSpecial();
             // Αργίες: εξαιρούνται όσοι είναι επιλαχόντες ειδικής στον ίδιο (επόμενο) μήνα
@@ -8840,17 +8816,15 @@
                     }
                     return `<select class="form-select form-select-sm excel-alt-select" data-group="${groupNum}" data-type="${type}" data-index="${index}">${opts.join('')}</select>`;
                 };
-                const renderAlternateRows = (type, names, notes = []) => {
+                const renderAlternateRows = (type, names) => {
                     const t = typeMeta[type];
                     const count = type === 'special' ? 3 : 2;
                     const rows = [];
                     for (let i = 0; i < count; i++) {
                         const nm = names?.[i] || '';
-                        const rightText = type === 'special' ? (notes?.[i] || '') : '';
                         rows.push(`
                             <tr>
                                 <td style="padding:4px 6px;">${buildPersonSelect(type, i, nm)}</td>
-                                <td style="padding:4px 6px; color:#6c757d; font-size:11px;">${escapeHtml(rightText)}</td>
                             </tr>
                         `);
                     }
@@ -8928,7 +8902,7 @@
                                 ${renderAlternateRows('normal', _excelAlternateOverrides[groupNum].normal)}
                                 ${renderAlternateRows('semi', _excelAlternateOverrides[groupNum].semi)}
                                 ${renderAlternateRows('weekend', _excelAlternateOverrides[groupNum].weekend)}
-                                ${renderAlternateRows('special', _excelAlternateOverrides[groupNum].special, _excelAlternateOverrides[groupNum].specialNotes || [])}
+                                ${renderAlternateRows('special', _excelAlternateOverrides[groupNum].special)}
                                 <button type="button" class="btn btn-outline-primary btn-sm w-100 mt-2 excel-alt-debug-btn" data-group="${groupNum}">
                                     <i class="fas fa-list-ol me-1"></i>Σειρά αναθέσεων (debug)
                                 </button>
@@ -10459,10 +10433,8 @@ ${content.innerHTML}
                         writeCategoryBlock('ΗΜΙΑΡΓΙΕΣ', semiFill, rotationInfo.next.semi, rightFontSemi);
                         writeCategoryBlock('ΑΡΓΙΕΣ', weekendFill, rotationInfo.next.weekend, rightFontWeekend);
                         writeCategoryBlock('ΕΙΔΙΚΕΣ ΑΡΓΙΕΣ', specialFill, rotationInfo.next.special, rightFontSpecial, {
-                            notes: rotationInfo.nextNotes?.special || null,
-                            count: 3,
-                            noteFill: specialNoteFill,
-                            noteFontColor: specialNoteFont
+                            notes: null,
+                            count: 3
                         });
                     }
                         return workbook;
@@ -10588,11 +10560,7 @@ ${content.innerHTML}
                                 { row: 21, text: rotationInfo.next.special[1] || '', kind: 'special' },
                                 { row: 22, text: rotationInfo.next.special[2] || '', kind: 'special' }
                             ];
-                            const rightNotes = [
-                                { row: 20, text: rotationInfo.nextNotes?.special?.[0] || '', kind: 'specialNote' },
-                                { row: 21, text: rotationInfo.nextNotes?.special?.[1] || '', kind: 'specialNote' },
-                                { row: 22, text: rotationInfo.nextNotes?.special?.[2] || '', kind: 'specialNote' }
-                            ];
+                            const rightNotes = [];
 
                             const ws = XLSX.utils.aoa_to_sheet(data);
                             ws['!cols'] = [{ wch: 14 }, { wch: 17 }, { wch: 57 }, { wch: 56.5 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 53 }, { wch: 21 }];
