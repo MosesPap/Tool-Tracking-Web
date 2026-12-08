@@ -2195,7 +2195,7 @@
         window.openDutyTotalsMonthPicker = openDutyTotalsMonthPicker;
         window.openDutyTotalsResults = openDutyTotalsResults;
 
-        // --- Εξουσιοδοτήσεις οχημάτων (IV5, IV10, IV18, M, S) ---
+        // --- Εξουσιοδοτήσεις οχημάτων (IV5, IV10, IV18, M, S, ST, SI, Z, L, TR) ---
         function openVehicleAuthorizationsModal() {
             const modalEl = document.getElementById('vehicleAuthorizationsModal');
             const content = document.getElementById('vehicleAuthorizationsContent');

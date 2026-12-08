@@ -134,8 +134,8 @@
          */
         let transferReturnSlots = {};
 
-        /** Εξουσιοδοτήσεις οχημάτων ανά άτομο (IV5, IV10, IV18, M, S). */
-        const DUTY_VEHICLE_CODES = ['IV5', 'IV10', 'IV18', 'M', 'S'];
+        /** Εξουσιοδοτήσεις οχημάτων ανά άτομο (IV5, IV10, IV18, M, S, ST, SI, Z, L, TR). */
+        const DUTY_VEHICLE_CODES = ['IV5', 'IV10', 'IV18', 'M', 'S', 'ST', 'SI', 'Z', 'L', 'TR'];
         /** { [normalizePersonKey]: { personName, auth: { IV5: bool, ... } } } */
         let personVehicleAuthorizations = {};
 
