@@ -2332,21 +2332,13 @@
                     ? DUTY_VEHICLE_CODES.slice()
                     : ['IV5', 'IV10', 'IV18', 'M', 'S', 'ST', 'SI', 'Z', 'L', 'TR'];
             const groupsData = collectThreeGroupPeopleBySeniority();
-            const allPeople = [];
-            for (const g of groupsData) {
-                for (const p of g.people) {
-                    allPeople.push({
-                        name: p.name,
-                        rank: p.rank,
-                        groupNum: g.groupNum,
-                        groupName: g.groupName,
-                        vehicles: p.vehicles
-                    });
-                }
-            }
-            allPeople.sort(
-                (a, b) => a.rank - b.rank || String(a.name).localeCompare(String(b.name), 'el')
-            );
+            // Εκπαίδευση: ΟΔΗΓΟΣ ΕΠΙΓΕΙΩΝ (3) → ΑΥΜ (1) → ΜΗΧΑΝΙΚΟΣ AW139 (2)
+            const trainingGroupOrder = [3, 1, 2];
+            const groupsByNum = new Map(groupsData.map((g) => [g.groupNum, g]));
+
+            const needsTrainingFor = (personVehicles, code) => !(personVehicles || []).includes(code);
+            const otherTrainingCodes = (personVehicles, currentCode) =>
+                codes.filter((c) => c !== currentCode && needsTrainingFor(personVehicles, c));
 
             const esc =
                 typeof escapeHtml === 'function'
@@ -2372,7 +2364,8 @@
 <style>
   body { font-family: Arial, sans-serif; padding: 16px; font-size: 12px; color: #222; }
   h1 { text-align: center; font-size: 18px; margin: 0 0 6px; }
-  h2 { font-size: 15px; margin: 0 0 12px; border-bottom: 2px solid #198754; padding-bottom: 4px; }
+  h2 { font-size: 15px; margin: 14px 0 8px; border-bottom: 2px solid #198754; padding-bottom: 4px; }
+  h2:first-of-type { margin-top: 0; }
   h3 { font-size: 13px; margin: 0 0 8px; color: #333; }
   .meta { text-align: center; color: #666; margin-bottom: 18px; }
   .print-page { page-break-after: always; }
@@ -2383,25 +2376,32 @@
   ol { margin: 0; padding-left: 22px; }
   li { margin: 3px 0; line-height: 1.35; }
   .rank { font-weight: bold; color: #0d6efd; margin-right: 4px; }
-  .veh { color: #444; font-size: 11px; }
+  .veh-auth { color: #0a7a32; font-weight: 700; font-size: 11px; }
   .veh-none { color: #999; font-style: italic; font-size: 11px; }
+  .train-block { margin-bottom: 14px; page-break-inside: avoid; }
+  .train-block h2 { background: #e8f5e9; padding: 6px 8px; border-radius: 4px; border-bottom: 2px solid #198754; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; }
   th { background: #198754; color: #fff; }
   tr:nth-child(even) { background: #f7f7f7; }
+  .also-train { color: #b45309; font-size: 11px; font-weight: 600; }
+  .also-train-none { color: #999; font-size: 11px; font-style: italic; }
   .empty { color: #888; font-style: italic; }
+  .legend { font-size: 11px; color: #555; margin: 0 0 12px; text-align: left; }
   @page { margin: 1.2cm; }
   @media print {
     body { padding: 0; }
     .print-page { page-break-after: always; }
     .print-page:last-of-type { page-break-after: auto; }
+    .veh-auth { color: #0a7a32 !important; font-weight: 700 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .also-train { color: #b45309 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
 </head>
 <body>
 `;
 
-            // Page 1 — people by group + authorized vehicles
+            // Page 1 — people by group + authorized vehicles (bold green)
             html += `<div class="print-page">
   <h1>Εξουσιοδοτήσεις οχημάτων ανά ομάδα</h1>
   <p class="meta">Σετ 3 ομάδων · Εκτύπωση: ${esc(printedAt)}</p>
@@ -2414,7 +2414,7 @@
                     html += `<ol>`;
                     for (const p of g.people) {
                         const vehText = p.vehicles.length
-                            ? `<span class="veh">— ${esc(p.vehicles.join(', '))}</span>`
+                            ? `<span class="veh-auth">— ${esc(p.vehicles.join(', '))}</span>`
                             : `<span class="veh-none">— χωρίς εξουσιοδότηση</span>`;
                         html += `<li><span class="rank">#${esc(p.rank)}</span>${esc(p.name)} ${vehText}</li>`;
                     }
@@ -2424,28 +2424,53 @@
             }
             html += `</div></div>`;
 
-            // One page per vehicle — people who need training (not authorized)
+            // One page per vehicle — by group order 3 → 1 → 2, seniority within each
             for (const code of codes) {
-                const trainees = allPeople.filter((p) => !(p.vehicles || []).includes(code));
+                let pageTotal = 0;
                 html += `<div class="print-page">
   <h1>Εκπαίδευση οχήματος: ${esc(code)}</h1>
-  <h2>Άτομα που πρέπει να εκπαιδευτούν</h2>
-  <p class="meta">Σειρά αρχαιότητας · Εκτύπωση: ${esc(printedAt)}</p>`;
-                if (!trainees.length) {
-                    html += `<p class="empty">Όλα τα άτομα των 3 ομάδων είναι εξουσιοδοτημένα για ${esc(code)}.</p>`;
-                } else {
-                    html += `<table>
-    <thead><tr><th style="width:10%">Αρχαιότητα</th><th>Ονοματεπώνυμο</th><th style="width:28%">Ομάδα</th></tr></thead>
+  <p class="meta">Άτομα που πρέπει να εκπαιδευτούν · Εκτύπωση: ${esc(printedAt)}</p>
+  <p class="legend">Στήλη «Και άλλες εκπαιδεύσεις»: οχήματα στα οποία το ίδιο άτομο εμφανίζεται και σε άλλες λίστες εκπαίδευσης.</p>`;
+
+                for (const gNum of trainingGroupOrder) {
+                    const g = groupsByNum.get(gNum);
+                    if (!g) continue;
+                    const trainees = (g.people || []).filter((p) =>
+                        needsTrainingFor(p.vehicles, code)
+                    );
+                    pageTotal += trainees.length;
+                    html += `<div class="train-block">
+  <h2>${esc(g.groupName)}</h2>`;
+                    if (!trainees.length) {
+                        html += `<p class="empty">Κανείς προς εκπαίδευση σε αυτή την ομάδα για ${esc(code)}.</p>`;
+                    } else {
+                        html += `<table>
+    <thead><tr>
+      <th style="width:12%">Αρχαιότητα</th>
+      <th>Ονοματεπώνυμο</th>
+      <th style="width:36%">Και άλλες εκπαιδεύσεις</th>
+    </tr></thead>
     <tbody>`;
-                    for (const p of trainees) {
-                        html += `<tr>
+                        for (const p of trainees) {
+                            const others = otherTrainingCodes(p.vehicles, code);
+                            const othersHtml = others.length
+                                ? `<span class="also-train">${esc(others.join(', '))}</span>`
+                                : `<span class="also-train-none">μόνο αυτή</span>`;
+                            html += `<tr>
       <td><strong>#${esc(p.rank)}</strong></td>
       <td>${esc(p.name)}</td>
-      <td>${esc(p.groupName)}</td>
+      <td>${othersHtml}</td>
     </tr>`;
+                        }
+                        html += `</tbody></table>`;
                     }
-                    html += `</tbody></table>
-  <p class="meta" style="margin-top:10px; text-align:left;">Σύνολο προς εκπαίδευση: <strong>${trainees.length}</strong></p>`;
+                    html += `</div>`;
+                }
+
+                if (!pageTotal) {
+                    html += `<p class="empty">Όλα τα άτομα των 3 ομάδων είναι εξουσιοδοτημένα για ${esc(code)}.</p>`;
+                } else {
+                    html += `<p class="meta" style="margin-top:8px; text-align:left;">Σύνολο προς εκπαίδευση (${esc(code)}): <strong>${pageTotal}</strong></p>`;
                 }
                 html += `</div>`;
             }
