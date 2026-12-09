@@ -64,6 +64,10 @@
             if (label) {
                 label.textContent = activeGroupMode === '3' ? 'Υπολογισμός: 3 ομάδες' : 'Υπολογισμός: 4 ομάδες';
             }
+            const printVehBtn = document.getElementById('printThreeGroupVehiclesBtn');
+            if (printVehBtn) {
+                printVehBtn.style.display = activeGroupMode === '3' ? '' : 'none';
+            }
         }
         function getGroupsFour() {
             return groupsFour;

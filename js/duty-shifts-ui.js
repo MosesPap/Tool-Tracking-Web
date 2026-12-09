@@ -2280,6 +2280,196 @@
 
         window.openVehicleAuthorizationsModal = openVehicleAuthorizationsModal;
 
+        /**
+         * Εκτύπωση μόνο για σετ 3 ομάδων:
+         * 1η σελίδα — άτομα ανά ομάδα με αρχαιότητα + εξουσιοδοτημένα οχήματα
+         * επόμενες σελίδες — μία ανά όχημα: άτομα που πρέπει να εκπαιδευτούν (χωρίς εξουσιοδότηση)
+         */
+        function collectThreeGroupPeopleBySeniority() {
+            const rankOf =
+                typeof getRankingForPerson === 'function'
+                    ? getRankingForPerson
+                    : (p) => {
+                          const n = parseInt(rankings?.[p], 10);
+                          return Number.isFinite(n) && n > 0 ? n : 9999;
+                      };
+            const out = [];
+            for (let g = 1; g <= 3; g++) {
+                const gd = groups?.[g] || {};
+                const names = new Set();
+                for (const lt of ['special', 'weekend', 'semi', 'normal']) {
+                    for (const p of gd[lt] || []) {
+                        if (p) names.add(String(p).trim());
+                    }
+                }
+                const people = [...names]
+                    .filter(Boolean)
+                    .sort((a, b) => rankOf(a) - rankOf(b) || String(a).localeCompare(String(b), 'el'))
+                    .map((name) => ({
+                        name,
+                        rank: rankOf(name),
+                        vehicles:
+                            typeof getPersonAuthorizedVehicles === 'function'
+                                ? getPersonAuthorizedVehicles(name)
+                                : []
+                    }));
+                out.push({
+                    groupNum: g,
+                    groupName: typeof getGroupName === 'function' ? getGroupName(g) : `Ομάδα ${g}`,
+                    people
+                });
+            }
+            return out;
+        }
+
+        function printThreeGroupVehicleAuthAndTraining() {
+            if (typeof getActiveGroupMode === 'function' && getActiveGroupMode() !== '3') {
+                alert('Η εκτύπωση οχημάτων είναι διαθέσιμη μόνο όταν είναι ενεργό το σετ 3 ομάδων.');
+                return;
+            }
+            const codes =
+                typeof DUTY_VEHICLE_CODES !== 'undefined' && Array.isArray(DUTY_VEHICLE_CODES)
+                    ? DUTY_VEHICLE_CODES.slice()
+                    : ['IV5', 'IV10', 'IV18', 'M', 'S', 'ST', 'SI', 'Z', 'L', 'TR'];
+            const groupsData = collectThreeGroupPeopleBySeniority();
+            const allPeople = [];
+            for (const g of groupsData) {
+                for (const p of g.people) {
+                    allPeople.push({
+                        name: p.name,
+                        rank: p.rank,
+                        groupNum: g.groupNum,
+                        groupName: g.groupName,
+                        vehicles: p.vehicles
+                    });
+                }
+            }
+            allPeople.sort(
+                (a, b) => a.rank - b.rank || String(a.name).localeCompare(String(b.name), 'el')
+            );
+
+            const esc =
+                typeof escapeHtml === 'function'
+                    ? escapeHtml
+                    : (s) =>
+                          String(s || '')
+                              .replace(/&/g, '&amp;')
+                              .replace(/</g, '&lt;')
+                              .replace(/"/g, '&quot;');
+            const printedAt = new Date().toLocaleDateString('el-GR', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+
+            let html = `<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="UTF-8">
+<title>Οχήματα — 3 ομάδες</title>
+<style>
+  body { font-family: Arial, sans-serif; padding: 16px; font-size: 12px; color: #222; }
+  h1 { text-align: center; font-size: 18px; margin: 0 0 6px; }
+  h2 { font-size: 15px; margin: 0 0 12px; border-bottom: 2px solid #198754; padding-bottom: 4px; }
+  h3 { font-size: 13px; margin: 0 0 8px; color: #333; }
+  .meta { text-align: center; color: #666; margin-bottom: 18px; }
+  .print-page { page-break-after: always; }
+  .print-page:last-of-type { page-break-after: auto; }
+  .groups-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  .group-col { border: 1px solid #ddd; border-radius: 6px; padding: 8px; page-break-inside: avoid; }
+  .group-col h3 { background: #198754; color: #fff; margin: -8px -8px 8px; padding: 6px 8px; border-radius: 6px 6px 0 0; }
+  ol { margin: 0; padding-left: 22px; }
+  li { margin: 3px 0; line-height: 1.35; }
+  .rank { font-weight: bold; color: #0d6efd; margin-right: 4px; }
+  .veh { color: #444; font-size: 11px; }
+  .veh-none { color: #999; font-style: italic; font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+  th { background: #198754; color: #fff; }
+  tr:nth-child(even) { background: #f7f7f7; }
+  .empty { color: #888; font-style: italic; }
+  @page { margin: 1.2cm; }
+  @media print {
+    body { padding: 0; }
+    .print-page { page-break-after: always; }
+    .print-page:last-of-type { page-break-after: auto; }
+  }
+</style>
+</head>
+<body>
+`;
+
+            // Page 1 — people by group + authorized vehicles
+            html += `<div class="print-page">
+  <h1>Εξουσιοδοτήσεις οχημάτων ανά ομάδα</h1>
+  <p class="meta">Σετ 3 ομάδων · Εκτύπωση: ${esc(printedAt)}</p>
+  <div class="groups-grid">`;
+            for (const g of groupsData) {
+                html += `<div class="group-col"><h3>${esc(g.groupName)}</h3>`;
+                if (!g.people.length) {
+                    html += `<p class="empty">Δεν υπάρχουν άτομα</p>`;
+                } else {
+                    html += `<ol>`;
+                    for (const p of g.people) {
+                        const vehText = p.vehicles.length
+                            ? `<span class="veh">— ${esc(p.vehicles.join(', '))}</span>`
+                            : `<span class="veh-none">— χωρίς εξουσιοδότηση</span>`;
+                        html += `<li><span class="rank">#${esc(p.rank)}</span>${esc(p.name)} ${vehText}</li>`;
+                    }
+                    html += `</ol>`;
+                }
+                html += `</div>`;
+            }
+            html += `</div></div>`;
+
+            // One page per vehicle — people who need training (not authorized)
+            for (const code of codes) {
+                const trainees = allPeople.filter((p) => !(p.vehicles || []).includes(code));
+                html += `<div class="print-page">
+  <h1>Εκπαίδευση οχήματος: ${esc(code)}</h1>
+  <h2>Άτομα που πρέπει να εκπαιδευτούν</h2>
+  <p class="meta">Σειρά αρχαιότητας · Εκτύπωση: ${esc(printedAt)}</p>`;
+                if (!trainees.length) {
+                    html += `<p class="empty">Όλα τα άτομα των 3 ομάδων είναι εξουσιοδοτημένα για ${esc(code)}.</p>`;
+                } else {
+                    html += `<table>
+    <thead><tr><th style="width:10%">Αρχαιότητα</th><th>Ονοματεπώνυμο</th><th style="width:28%">Ομάδα</th></tr></thead>
+    <tbody>`;
+                    for (const p of trainees) {
+                        html += `<tr>
+      <td><strong>#${esc(p.rank)}</strong></td>
+      <td>${esc(p.name)}</td>
+      <td>${esc(p.groupName)}</td>
+    </tr>`;
+                    }
+                    html += `</tbody></table>
+  <p class="meta" style="margin-top:10px; text-align:left;">Σύνολο προς εκπαίδευση: <strong>${trainees.length}</strong></p>`;
+                }
+                html += `</div>`;
+            }
+
+            html += `</body></html>`;
+
+            const printWindow = window.open('', '_blank', 'width=1000,height=800');
+            if (!printWindow) {
+                alert('Το παράθυρο εκτύπωσης αποκλείστηκε. Επιτρέψτε τα pop-ups και δοκιμάστε ξανά.');
+                return;
+            }
+            printWindow.document.write(html);
+            printWindow.document.close();
+            printWindow.onload = function () {
+                setTimeout(() => {
+                    printWindow.focus();
+                    printWindow.print();
+                }, 250);
+            };
+        }
+
+        window.printThreeGroupVehicleAuthAndTraining = printThreeGroupVehicleAuthAndTraining;
+        window.collectThreeGroupPeopleBySeniority = collectThreeGroupPeopleBySeniority;
+
         function lastDutyDateKeyForEditField(personName, groupNumber, listType, storedRaw) {
             // Same as lists: calendar before today, else manual stored
             if (typeof resolveEffectiveLastDutyDateKey === 'function') {
